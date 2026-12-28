@@ -1,8 +1,8 @@
 # Requirements traceability
 
-Status: proposed for the combined approval gate. Derived from stories and the technical design. Paths are planned implementation locations; no test is claimed to exist or pass yet.
+Status: approved with the follow-up simplifications in 03-design.md. Derived from stories and the technical design. Paths are planned implementation locations; no test is claimed to exist or pass yet.
 
-Each row is one directly automatable acceptance criterion. Referenced requirements and FR/NFR rules may share a test where the same behavior satisfies them. The named test is a behavior within the named file. Every source requirement, FR, and NFR has coverage; enforcement has separate deliberate-violation tests below.
+Each row is one directly automatable acceptance criterion. Referenced requirements and FR/NFR rules may share a test where the same behavior satisfies them. The named test is a behavior within the named file. Every source requirement, FR, and NFR has coverage; enforcement uses the approved standard tools and tests listed below.
 
 | R | FR/NFR | Story | Acceptance criterion | Module | Test file and behavior |
 | --- | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@ Each row is one directly automatable acceptance criterion. Referenced requiremen
 | R13, R5 | FR-17, FR-18, FR-19 | S10 | AC-S10-3 | backend/features/recovery | backend/features/recovery/tests/test_delivery_replay.py::requires_confirmation_and_marks_delivered_replay |
 | R13, R5 | FR-17, FR-18, FR-19 | S10 | AC-S10-4 | backend/features/recovery | backend/features/recovery/tests/test_delivery_replay.py::reports_expired_payloads_in_single_and_bulk_replay |
 | R13, R5 | FR-17, FR-18, FR-19 | S10 | AC-S10-5 | backend/features/recovery | backend/features/recovery/tests/test_delivery_replay.py::queues_five_hundred_with_per_app_pacing |
-| R13, R5 | FR-17, FR-18, FR-19 | S10 | AC-S10-6 | backend/features/recovery | backend/features/recovery/tests/test_delivery_replay.py::binds_preview_and_retries_to_one_recovery_operation |
+| R13, R5 | FR-17, FR-18, FR-19 | S10 | AC-S10-6 | backend/features/recovery | backend/features/recovery/tests/test_delivery_replay.py::checks_counts_and_idempotent_delivery_generations |
 | R4, R13, R35 | FR-4, FR-37 | S11 | AC-S11-1 | backend/features/recovery | backend/features/recovery/tests/test_historical_deliveries.py::creates_work_for_previously_unrouted_events |
 | R4, R13, R35 | FR-4, FR-37 | S11 | AC-S11-2 | backend/features/recovery | backend/features/recovery/tests/test_historical_deliveries.py::adds_a_new_app_without_duplicating_existing_pairs |
 | R4, R13, R35 | FR-4, FR-37 | S11 | AC-S11-3 | backend/features/recovery | backend/features/recovery/tests/test_historical_deliveries.py::validates_historical_delivery_targets |
@@ -107,20 +107,9 @@ Each row is one directly automatable acceptance criterion. Referenced requiremen
 | R13, R35 | FR-17, FR-18, FR-19, FR-37 | S27 | AC-S27-1 | frontend/src/features/recovery | frontend/src/features/recovery/state/tests/recoveryMachine.test.ts::walks_every_recovery_transition_and_rejects_invalid_commands |
 | R13, R35 | FR-17, FR-18, FR-19, FR-37 | S27 | AC-S27-2 | frontend/src/features/recovery | frontend/src/features/recovery/state/tests/recoveryMachine.test.ts::requires_review_after_cancel_or_expired_preview |
 
-## Enforcement traceability
+## Enforcement checks
 
-| Constraint | Deliberate violation | Check and test file |
-| --- | --- | --- |
-| No source comments or docstrings | Add each comment form to a temporary fixture | tooling/tests/test_source_comment_policy.py |
-| No suppression directives | Add eslint-disable, noqa, type-ignore and equivalent bypasses | tooling/tests/test_suppression_policy.py |
-| Product useEffect restriction | Direct, aliased, namespace and re-exported imports outside shared/hooks | tooling/tests/test_frontend_api_policy.py |
-| No frontend scheduling workarounds | setTimeout, setInterval, requestAnimationFrame or requestIdleCallback, including aliases and globals | tooling/tests/test_frontend_api_policy.py |
-| Public feature interfaces only | Import a sibling internal module directly or dynamically | tooling/tests/test_feature_boundaries.py |
-| Shared has at least two feature consumers | Create an orphan or single-consumer shared/core module | tooling/tests/test_shared_consumers.py |
-| Small files and simple functions | Exceed 300 lines or cyclomatic complexity eight | tooling/tests/test_structure_limits.py |
-| Strict types | Add an implicit any or untyped Python function | tooling/tests/test_strict_type_configuration.py |
-| CI runs all checks | Remove lint, format, types, tests, or policy self-tests from the workflow | tooling/tests/test_continuous_integration_contract.py |
-| State transitions are exhaustive | Add an unhandled state/event or omit a specified transition test | backend/features/delivery/tests/test_transition_coverage.py and frontend/src/features/recovery/state/tests/recoveryMachine.test.ts |
+Use Ruff, mypy strict, ESLint, strict TypeScript and tests on real source and behavior. No custom AST or graph checker and no deliberate-violation fixtures. Standard tests cover source comments/docstrings, file lengths, public contracts and state transitions. CI runs lint, format, types and tests. Setup is timeboxed to 45 minutes.
 
 ## Additional evidence and implementation order
 

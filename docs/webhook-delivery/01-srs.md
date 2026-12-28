@@ -1,6 +1,6 @@
 # Webhook delivery software requirements specification
 
-Status: revised with confirmed Q1–Q8 decisions. Derived from [00-requirements.md](00-requirements.md). Stories, design, and traceability are presented together for approval before enforcement or implementation.
+Status: approved with Q1–Q8 and the six follow-up changes. Derived from [00-requirements.md](00-requirements.md). The combined specification is approved; apply the six follow-up simplifications before implementation.
 
 ## Purpose
 
@@ -34,12 +34,12 @@ Hookkeeper records incoming webhooks before acknowledging them, delivers each ev
 - **FR-16 — Show complete delivery history.** When GET /api/events/{id} loads an event, show its payload, masked headers, destinations, statuses, and attempt timeline with response status, latency, and response body up to the storage cap. After body deletion, show retained metadata and an explicit expired-body state. Links: R12, R27, R28.
 - **FR-17 — Replay eligible deliveries.** When POST /api/replays targets one or up to 500 dead deliveries, queue them using the original event ID and payload, reset the retry counter, and preserve old attempts with continuing history numbers. Pending, sending, retrying, and held deliveries are skipped. A paused app holds replayed work. When a single targeted delivery’s payload is absent, return 410 with code payload_expired. Bulk replay skips those deliveries and returns their IDs and reason. Links: R13.
 - **FR-18 — Confirm replay of delivered work.** When a user selects delivered deliveries for replay, require confirmation before queueing and include X-Replay: true on their outgoing replay attempts. This header does not guarantee the receiving app repeats business processing; the receiving app owns that decision. Links: R5, R13.
-- **FR-19 — Preview and limit bulk replay.** When a user selects a bulk replay, show the delivery count before submission and bind submission to the previewed selection so newly matching events cannot be added silently. Send replay work at no more than five requests per second per app. The request accepts delivery IDs or a filter; validation, selection consistency, partial outcomes, and errors belong in the design contract. Links: R13.
+- **FR-19 — Preview and limit bulk replay.** When a user selects a bulk replay, show the delivery count before submission and require recount and confirmation if the eligible count changes at submission. Send replay work at no more than five requests per second per app. The request accepts delivery IDs or a filter; validation, selection consistency, partial outcomes, and errors belong in the design contract. Links: R13.
 
 ### Customer impact and investigation
 
 - **FR-20 — Select affected work.** When GET /api/affected calculates impact, include events with at least one retrying, held, or dead delivery and count each payment only once despite multiple affected destinations. Exclude events whose deliveries are all pending, sending, or delivered. Links: R14, R15.
-- **FR-21 — Group customers.** When an eligible event has usable customer identifiers, choose email first, then phone, provider customer ID, then order ID. Count unreadable or unsupported events as ungrouped. Merge customer groups by normalized email or phone across providers. Scope provider customer IDs to provider and order IDs to source; normalization and conflict handling are fixed in design. Links: R14.
+- **FR-21 — Group customers.** When an eligible event has usable customer identifiers, choose email first, then phone, provider customer ID, then order ID. Count unreadable or unsupported events as ungrouped. Group by one normalized email key, else one normalized phone key, across providers. Do not bridge different key types or merge transitively. Scope provider customer IDs to provider and order IDs to source; normalization and conflict handling are fixed in design. Links: R14.
 - **FR-22 — Calculate amounts.** When eligible Razorpay payment.captured or Stripe payment_intent.succeeded events expose verified fields, sum undelivered payments once per payment identity, per currency, in minor units. Shopify orders/paid contributes separate order value using its decimal total and currency. Ignore refunds and never combine currencies. Scope payment identity to provider, so the same payment arriving through two sources counts once. Links: R15.
 - **FR-23 — Search and paginate.** When GET /api/events receives q, status, source, app, from, to, and cursor parameters, support lookup by email, phone, order ID, and payment ID and apply the requested filters with cursor pagination. Show the specified no-results state. Match semantics, date boundaries, cursor validation, and page size belong in design. Links: R16, R24.
 
@@ -124,6 +124,8 @@ Billing, teams, roles, multi-store tenancy, marketing pages, payload transforms,
 
 Q1–Q8 are resolved in the digest. Engineering decisions are specified in 03-design.md rather than left as implementation guesses. The original five-day, 10–12-hour brief is recorded as a planning constraint; this specification does not authorize scope cuts.
 
-ASSUMPTION: none added. Design choices are proposals submitted through the combined approval gate.
+ASSUMPTION: none added. The follow-up design changes are approved.
 
 The user waived the Statechart skill dependency; Mermaid state diagrams and transition tests will define the flows. The custom UI skill remains an input to later UI implementation. After approval, implement enforcement first, then ingest and worker behavior.
+
+The approved first slice is implemented locally with Dockerfile/Compose, then deployed after SSH access is supplied and before UI work. Ingest may lock its affected apps but never the claim coordinator.

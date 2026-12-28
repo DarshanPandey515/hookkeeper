@@ -1,6 +1,6 @@
 # Webhook delivery requirements digest
 
-Status: revised with the user’s Q1–Q8 decisions. Requirements, stories, design, and traceability share one approval gate before enforcement and implementation.
+Status: approved with Q1–Q8 decisions and the six follow-up changes. Requirements, stories, design, and traceability share one approval gate before enforcement and implementation.
 
 ## Sources and repository findings
 
@@ -90,3 +90,7 @@ ASSUMPTION: none added. Unresolved behavior remains explicitly open rather than 
 The user explicitly waived the Statechart skill prerequisite. Mermaid state diagrams with named events, guards, actions, and transition tests satisfy the design requirement.
 
 Enforcement belongs after specification approval and before product implementation, following the explicit phase sequence. No source code or enforcement configuration is created in this stage.
+
+## Approved implementation simplifications
+
+Ingest locks affected apps only and never the singleton coordinator. Recovery uses count/confirmation and simple per-delivery idempotency, without preview/result tables. Customer grouping selects email, else phone, else the PRD fallbacks without transitive links. Enforcement is standard Ruff/mypy/ESLint/strict TypeScript/tests, with no custom AST/graph checkers or violation fixtures, timeboxed to 45 minutes. The first slice is local ingest → claim → send → retry with duplicate/crash tests and Docker support. Deploy it after SSH access is provided, before UI work. Preserve mono-ui.skill for UI work with red failure states and specific errors.

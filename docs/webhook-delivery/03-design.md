@@ -1,6 +1,6 @@
 # Webhook delivery technical design
 
-Status: proposed for the combined approval gate. Derived from [02-stories.md](02-stories.md); coverage is in [04-traceability.md](04-traceability.md). No implementation is authorized until approval. Engineering choices below are submitted as design decisions, not additional business scope.
+Status: approved with the user’s six implementation changes and local-first Docker delivery instruction. Derived from [02-stories.md](02-stories.md); coverage is in [04-traceability.md](04-traceability.md). Implement standard enforcement first, then the local ingest/claim/send/retry slice with duplicate and crash tests, Dockerfile and Compose. Deploy on the VM after the slice passes and SSH access is supplied, before UI work.
 
 ## 1. Decisions and operating limits
 
@@ -153,7 +153,7 @@ Each frontend feature has index.ts and only the needed api/, components/, hooks/
 
 Names in this table describe public operations; Python implementations use full snake_case equivalents. Application composition injects customer_impact.extractImpactFields into ingest, incidents.applyAppTransition and webhook_ingest.updateEventCompletion into result handling, and simulator.readReceiverMode into built-in transport. Features do not import the composition root. This avoids dependency cycles and prevents delivery from importing ingest or simulator internals. The import policy checks both static edges and string-based dynamic imports. Django foreign-key references use model labels; they do not grant access to a sibling feature's Python internals.
 
-The backend core contains only infrastructure consumed by at least two features: transaction coordination, injected clocks, and HTTP envelopes. Frontend shared modules need at least two actual feature consumers; otherwise they stay in their owner feature. The policy counts transitive reachability through public exports so a shared utility cannot hide a single consumer behind an index file.
+The backend core contains only infrastructure consumed by at least two features: transaction coordination, injected clocks, and HTTP envelopes. Frontend shared modules need at least two actual feature consumers; otherwise they stay in their owner feature. Use standard lint import restrictions and actual feature consumers; do not build a transitive dependency graph checker.
 
 ## 3. Persistence and transaction rules
 
@@ -170,7 +170,6 @@ erDiagram
   INCIDENT ||--o{ INCIDENT_DEAD_DELIVERY : counts_once
   DELIVERY ||--o{ INCIDENT_DEAD_DELIVERY : contributes
   APP ||--o| RECEIVER_MODE : simulates
-  RECOVERY_PREVIEW ||--o| RECOVERY_RESULT : submits
   SOURCE {
     uuid id PK
     string name
@@ -225,6 +224,7 @@ erDiagram
     int last_attempt_number
     int generation
     bool replay_marker
+    uuid last_recovery_key
     datetime next_attempt_at
     datetime retry_scheduled_at
     datetime held_since
@@ -282,23 +282,6 @@ erDiagram
     int reset_generation
     bool fast_mode
   }
-  RECOVERY_PREVIEW {
-    uuid id PK
-    string session_key
-    string action
-    json selection_snapshot
-    string request_fingerprint
-    datetime expires_at
-    int reset_generation
-  }
-  RECOVERY_RESULT {
-    uuid idempotency_key PK
-    uuid preview_id FK
-    string session_key
-    string request_fingerprint
-    json outcome
-    datetime expires_at
-  }
   WORKER_HEARTBEAT {
     uuid worker_id PK
     datetime last_seen_at
@@ -316,7 +299,9 @@ Constraints:
 - App paused state requires paused_at and next_probe_at; active state clears both. Built-in identity is either null, orders, or analytics and cannot be set through an API request.
 - Event indexes: received_at/id, normalized email, normalized phone, order_reference, payment_reference. Delivery indexes: status/next_attempt_at, app_id/status, held_since. Index all_terminal_at for cleanup and notification(state, next_attempt_at) for dispatch.
 
-All delivery-changing transactions acquire the singleton coordinator row first, then source/app rows in UUID order, event rows in UUID order, delivery rows in UUID order, and incident rows last. Reset, route changes, ingest, replay, backfill, claim, result finalization and retention follow the same order for the records they need. No network request occurs under these locks. This makes global capacity accounting, retention protection and reset mutually consistent. It trades write concurrency for correctness at the stated ten-event-per-second ingest target; the benchmark must measure the resulting transaction latency.
+Ingest never acquires the singleton coordinator. It locks only the destination app rows in UUID order before reading their pause state and atomically creating event/delivery records. Source and route selection uses a committed snapshot; route edits affect future transactions. Per-source/external-ID and event/app uniqueness resolve duplicate inserts. Claims coordinate global capacity separately; results lock only their affected app and delivery, and retention locks event records and checks unfinished work. No network call runs under a database lock.
+
+Use one lock order wherever app and event work overlaps: sorted affected apps, then events, then deliveries. Claims take the scheduler coordinator first, then affected apps. Ingest, result handling and cleanup never take that coordinator, so idle polling, unrelated results and maintenance do not serialize ingest through it. Replay and historical work lock only affected apps and events. Expiry uses event-row locking; delivery creation also locks that event, so cleanup cannot race a new unfinished delivery.
 
 Use Django's transaction.atomic in short synchronous service functions invoked through the supported sync-to-async adapter from async endpoints and worker orchestration. Do not await inside a transaction or call blocking database operations directly on the async loop. Configure bounded connection pools for VM processes and test against real Postgres, not SQLite.
 
@@ -359,7 +344,9 @@ type RecoveryOutcome = {
 }
 ```
 
-Selections are exclusive unions: supply IDs or a filter, never both. Explicit lists contain 1–500 distinct UUIDs; larger or duplicate lists return 422. Filters selecting more than 500 items return 422 selection_too_large rather than silently taking a partial set. Preview captures the resolved IDs and destination pairs in a session-bound snapshot valid for five minutes. Submit requires that preview token and the original selection, whose fingerprint must match; it revalidates eligibility only within that fixed snapshot. New matching events cannot silently enter the operation. Expired or reset-invalidated previews return 409 preview_expired. Submit results are authoritative for items that became ineligible. Unknown explicit IDs return 404 and roll back the selection. Invalid destinations or missing delivered confirmation return 422 without partial writes; ordinary skips are reported within a successful transaction.
+Selections are exclusive unions: supply IDs or a filter, never both. Explicit lists contain 1–500 distinct UUIDs; larger or duplicate lists return 422. Filters selecting more than 500 items return 422 selection_too_large. A count endpoint reports eligible/skipped counts and whether delivered work requires confirmation. Submit includes expected_eligible_count and confirm_delivered; recompute eligibility under the affected locks and return 409 selection_changed when the count differs. There are no stored preview or recovery-result tables.
+
+A simple per-delivery last_recovery_key makes a repeated immediate command skip already-applied work even if it has completed quickly. Clients also submit expected delivery generations for replay, so an old request cannot reset a newer generation. Historical creation is idempotent through event/app uniqueness. Repeat requests report current queued/skipped outcomes rather than returning a cached response. Unknown explicit IDs return 404; invalid destinations or missing confirmation return 422 without partial writes. A supplied key applies only to its selected deliveries, not future filter matches.
 
 | Method and route | Input and validation | Success | Errors |
 | --- | --- | --- | --- |
@@ -379,10 +366,10 @@ Selections are exclusive unions: supply IDs or a filter, never both. Explicit li
 | PATCH /api/routes/{id} | {enabled:boolean} | 200 route | 404; 422 |
 | GET /api/events | EventFilter, cursor, limit 1–100 default 50 | Page of event summaries with per-app states and flags | 422 invalid field or cursor |
 | GET /api/events/{id} | UUID | 200 event detail with payload representation, masked headers and destination/attempt lists | 404 event_not_found |
-| POST /api/replays/preview | DeliverySelection | 200 {preview_token,expires_at,selected_count,eligible_count,confirmation_required,skipped} | 404; 422 selection_too_large |
-| POST /api/replays | DeliverySelection plus preview_token, confirm_delivered boolean default false; Idempotency-Key UUID header required | 200 RecoveryOutcome | 410 payload_expired for one expired target; 422 confirmation_required; other shared selection errors |
-| POST /api/historical-deliveries/preview | EventSelection plus app_ids of current enabled destinations | 200 {preview_token,expires_at,selected_event_count,missing_pair_count,skipped} | 404; 422 invalid_route or selection_too_large |
-| POST /api/historical-deliveries | Same selection plus preview_token and Idempotency-Key UUID header; at most 500 new event/app pairs per operation | 200 RecoveryOutcome with newly created delivery IDs | 410 payload_expired for one expired event; 422 invalid_route or selection_too_large |
+| POST /api/replays/count | DeliverySelection | 200 {selected_count,eligible_count,confirmation_required,generations,skipped} | 404; 422 selection_too_large |
+| POST /api/replays | DeliverySelection plus expected_eligible_count, expected_generations and confirm_delivered; Idempotency-Key UUID header required | 200 RecoveryOutcome | 410 payload_expired for one expired target; 422 confirmation_required; other shared selection errors |
+| POST /api/historical-deliveries/count | EventSelection plus app_ids of current enabled destinations | 200 {selected_event_count,missing_pair_count,skipped} | 404; 422 invalid_route or selection_too_large |
+| POST /api/historical-deliveries | Same selection plus expected_eligible_count and Idempotency-Key UUID header; at most 500 new event/app pairs per operation | 200 RecoveryOutcome with newly created delivery IDs | 410 payload_expired for one expired event; 422 invalid_route or selection_too_large |
 | GET /api/alerts | Optional cursor; includes incident notification state | Page of open and recent incidents | Shared errors |
 | GET /api/home | No body | 200 {incidents,dead_deliveries,unrouted_events,recent_events,storage_warning}; each list has its own next cursor | Shared errors |
 | GET /api/affected | Optional cursor and limit for groups; totals cover the full eligible set | 200 {groups,next_cursor,payment_totals,order_totals,ungrouped_count,identity_conflicts} | Shared errors |
@@ -498,7 +485,7 @@ Only the three PRD impact event types receive amount extraction. Other authentic
 
 Normalize email by trimming and casefolding; do not remove plus tags or dots. Normalize internationally explicit phone numbers to E.164 using a maintained parser; accept a leading 00 as an international prefix. Do not guess a country for local-format numbers. Keep original values for display only where part of retained payload; store normalized searchable values separately.
 
-For eligible supported events, create identity links for each normalized email and valid normalized phone. Connected components merge transitively through either identifier; e.g. a record containing both email and phone can connect earlier email-only and phone-only records. Show the lexicographically first normalized email as the display key, otherwise the first phone, then provider/customer ID, then source/order ID. Multiple different emails in a component sharing a phone are merged under the approved email-or-phone rule and exposed as an identity conflict so the screen does not imply certainty beyond the data. Provider customer IDs are provider-scoped fallback keys and order IDs are source-scoped fallback keys; fallback identifiers do not join otherwise conflicting email/phone groups.
+For each eligible supported event, pick exactly one customer key: normalized email, else normalized phone, else provider/customer ID, else source/order ID. Group equal selected keys only. An email-bearing record does not link email-only and phone-only records through a shared phone. No connected components, cross-key identity bridges, or transitive merging are performed. Missing valid identifiers leaves the event ungrouped. Payment uniqueness is independent of customer grouping.
 
 Payment uniqueness is (provider,payment_id), not source or destination. Where duplicate snapshots disagree on amount/currency, use the earliest successfully parsed snapshot as the canonical amount and expose an identity/data conflict rather than double-counting. Payment totals and Shopify order totals remain separate. Shopify order uniqueness is (source,order_id). Use integer minor units for payment amounts and decimal parsing plus the currency exponent for order amounts; never use binary floating-point arithmetic. Unsupported currency exponents or invalid numeric fields flag impact extraction instead of guessing a conversion.
 
@@ -623,7 +610,7 @@ stateDiagram-v2
   complete --> choosing: new_selection
 ```
 
-The server independently validates confirmation and eligibility; UI state never grants authority. A recovery preview freezes IDs/pairs for five minutes and binds them to the authenticated session, action and reset generation. Submission cannot broaden that selection. A matching request with an unknown or expired preview returns 409 before mutation. Already queued replay targets skip; existing historical pairs skip through their unique constraint. Delivered replay must not be silently retried after a fresh delivery completes: the client uses a request idempotency key, recorded transactionally with the recovery result until the session expires (eight hours maximum). Repeating the same key and same request returns the saved result; reusing a key with another request returns 409. A matching idempotency result is checked before preview expiry, so a repeated network request can retrieve its committed result after the preview expires. These operational records are owned by recovery and purged after session expiry; they have no product UI.
+The server independently validates confirmation and eligibility; UI state never grants authority. The count step does not store a snapshot. Submission validates the current count, explicit confirmation and expected generations under affected app/event locks. A changed count returns 409 selection_changed for recount and confirmation. Repeated operation keys skip the already-applied delivery generation. Historical pairs use database uniqueness. The server independently enforces eligibility; client state never grants authority.
 
 ### Simulator send and reset
 
@@ -644,7 +631,7 @@ stateDiagram-v2
   resetting --> failed: reset_rolled_back
 ```
 
-Receiver configuration is a discriminated union success, failure(status), slow(seconds), not several independent flags. Each request snapshots that receiver mode at its start. Fast mode is a persisted configuration value. Changing it recomputes due times for waiting retries/probes from their scheduling origin and adjusts held expiry from held_since; already sending attempts keep their timeout and lease. Tests assert switching does not shorten the unscaled network timeout or invalidate leases. Reset increments reset_generation and invalidates current claims and recovery keys while clearing activity under the coordinator lock; late results cannot reinsert cleared data. Demo source secrets are preserved so in-flight signed samples cannot accidentally authenticate to a different secret after reset; sample app modes and routes return to defaults.
+Receiver configuration is a discriminated union success, failure(status), slow(seconds), not several independent flags. Each request snapshots that receiver mode at its start. Fast mode is a persisted configuration value. Changing it recomputes due times for waiting retries/probes from their scheduling origin and adjusts held expiry from held_since; already sending attempts keep their timeout and lease. Tests assert switching does not shorten the unscaled network timeout or invalidate leases. Reset increments reset_generation and invalidates current claims while clearing activity under the coordinator lock; late results cannot reinsert cleared data. Demo source secrets are preserved so in-flight signed samples cannot accidentally authenticate to a different secret after reset; sample app modes and routes return to defaults.
 
 ### Demo session and read-only screens
 
@@ -702,29 +689,17 @@ Destination validation permits HTTPS only, no embedded credentials/fragments, pu
 
 Use environment-provided secrets and least-privilege database access; no secrets in Git or logs. Logs contain IDs, states, latency and error codes, never payloads, email/phone, signing secrets or Slack URLs. Escape all payload rendering, disallow HTML execution, and return no-store for authenticated sensitive reads. Store response bytes up to 4,096 and mark truncation; stop reading at the cap and close the stream. Database storage warning uses pg_database_size and triggers at 400,000,000 bytes. The managed plan's actual capacity is verified at deployment rather than inferred from a package name.
 
-## 9. Deterministic enforcement before product code
+## 9. Standard enforcement before product code
 
-Enforcement is the first implementation phase after this approval. Create temporary deliberate-violation fixtures, show each check fails with its actionable error, remove the violation, and show the same command passes. Fixtures live outside product source scanning. Do not use suppression directives to make checks pass.
+Timebox enforcement setup to 45 minutes. Use Ruff, mypy strict, ESLint, strict TypeScript and tests in CI. Do not build custom AST or graph checkers, stored policy graphs, or deliberate-violation fixtures.
 
-| Rule | Deterministic mechanism | Failure message root-cause guidance |
-| --- | --- | --- |
-| No source comments or docstrings | Python tokenizer plus AST; TypeScript parser comment ranges; scanners for shell/config comments in authored executable/configuration files | Comments hide intent outside the program structure. Instead: use descriptive names, small functions and explicit types. Do not work around this rule. |
-| No suppression bypass | Token-aware policy rejects eslint-disable, noqa, type-ignore, ts-ignore, ts-expect-error, lint suppression configuration and equivalent per-line bypasses | Suppression bypasses a required check. Instead: correct the implementation or propose a rule change. Do not work around this rule. |
-| useEffect only in designated wrappers | Resolve restricted React exports, aliases, namespace members, re-exports and dynamic imports through the TypeScript compiler graph; only shared/hooks wrapper implementation files have the configured exception | useEffect is banned in product code because it causes synchronization and timing bugs. Instead: derive state, use event handlers, query ownership, or shared/hooks wrappers. Do not work around this rule. |
-| No frontend timing workarounds | Restrict setTimeout, setInterval, requestAnimationFrame and requestIdleCallback, including global/alias access, in frontend product code; reject eval and Function construction used to bypass analysis | Browser scheduling APIs obscure lifecycle ownership. Instead: use query-library scheduling or explicit state transitions. Do not work around this rule. |
-| Public feature boundaries | Resolved TypeScript import graph and Python import graph allow only sibling index.ts or __init__.py; reject nonliteral dynamic imports outside the composition root | A sibling internal import couples feature implementations. Instead: expose a typed operation at that feature’s public interface. Do not work around this rule. |
-| Shared ownership | Graph check requires two distinct feature consumers for shared/core modules | This shared module has fewer than two feature consumers. Instead: move it into its owning feature until real reuse exists. Do not work around this rule. |
-| Maximum file size | 300 physical lines for source, including tests; generated contract artifacts validated by the generator, not manually edited | This file mixes too much code. Instead: split responsibilities into focused modules. Do not work around this rule. |
-| Maximum function complexity | Cyclomatic complexity at most eight, using Python and TypeScript AST-based checks, including nested branch paths | This function has too many decision paths. Instead: extract named domain decisions or an explicit transition table. Do not work around this rule. |
-| Strict types | TypeScript strict plus noUncheckedIndexedAccess and exactOptionalPropertyTypes; mypy strict with Django support and no global ignore-missing-imports | The type contract is incomplete. Instead: define the real input/output shape and validate unknown data at the boundary. Do not work around this rule. |
-| Explicit state transitions | Exhaustive tagged unions and transition tables; database state checks; tests walk every listed edge and reject invalid edges | This state/event pair is not modeled. Instead: add a valid transition and its behavior test or reject it explicitly. Do not work around this rule. |
-| Pipeline completeness | CI contract test requires lint, format, types, tests, migration drift, generated schema drift and policy self-tests | A required gate is missing. Instead: restore that command and make it pass. Do not work around this rule. |
+- Ruff checks imports, common errors, unsafe patterns, formatting and cyclomatic complexity (maximum eight); mypy checks all authored Python in strict mode with Django support.
+- ESLint standard rules restrict product useEffect to shared/hooks, prohibit browser scheduling workarounds, limit files to 300 lines and complexity to eight, and restrict sibling feature internal imports. Rule messages state the correct ownership or interface to use. TypeScript enables strict, noUncheckedIndexedAccess and exactOptionalPropertyTypes.
+- Tests check actual source constraints using standard tokenization and compiled Python code inspection where Ruff has no all-comment rule; they do not build an AST or graph checker. Tests check the 300-line limit, forbidden source comments/docstrings and suppression directives on real authored files, not violation fixtures.
+- Python feature boundaries use typed public interfaces, relative imports inside the owner and Ruff’s built-in banned-import configuration. Standard tests exercise public contracts; do not construct a bespoke dependency analyzer.
+- CI runs lint, format, strict types and tests. Transition tables and database constraints enforce delivery invariants. Runtime duplicate/crash tests verify the first slice.
 
-The extra proposed bans are setInterval in frontend product code and dynamic eval/Function construction that defeats deterministic import/API enforcement; they are submitted in this design, not introduced secretly during implementation. Backend asyncio waits implement genuine scheduling and are not React timing workarounds. No blanket backend timer ban is imposed.
-
-Use one root policy command wrapping ESLint, Python lint/AST checks and graph checks so custom actionable errors appear consistently. Standard type-checker diagnostics retain their precise file/type details; the runner adds the root-cause guidance, not a suppression. No blanket ignore lists for authored source. Tool-generated migrations are generated without headers and still pass the comment scan; generated frontend contracts are checked for reproducibility and use compiler settings rather than suppressions. Only unavoidable shebang/tool syntax is allowlisted by exact form; type-ignore and lint-disable directives remain prohibited.
-
-CI runs policy self-tests, lint, format check, strict types, unit/transition tests, real-Postgres integration tests, schema/migration drift checks, and browser acceptance tests. The performance benchmark records p95 and per-event first-start time rather than averaging away slow events. Comments are prohibited in source; these specification documents and operational prose are outside that source-code ban.
+Keep all authored source comment-free. Avoid suppressions entirely. If the chosen standard tool cannot express a desired static property, expose that limitation for review rather than adding a custom checker during this timebox.
 
 ## 10. Observability, deployment and migration
 
@@ -740,11 +715,11 @@ ARCHITECTURE.md will record the actual services, commands, configuration names, 
 
 ## 11. What changes at ten times load
 
-At 100 incoming events per second, the single coordinator and remote database transaction latency may saturate. Measure lock wait and oldest-due age. Splitting coordination into per-app claims plus an explicitly correct global permit pool is the first capacity redesign; do not relax the concurrency invariants or bypass the benchmark.
+At 100 incoming events per second, the claim coordinator or remote database transaction latency may saturate. Measure lock wait and oldest-due age. Splitting coordination into per-app claims plus an explicitly correct global permit pool is the first capacity redesign; do not relax the concurrency invariants or bypass the benchmark.
 
 An app remains capped at five concurrent requests. A 100 ms receiver has a theoretical ceiling near 50 sends per second, so 100 per second to that one app grows backlog even before retries. The current five-second target is for the approved 100-in-ten-seconds workload, not arbitrary sustained tenfold traffic. Raising per-app limits changes the product contract and requires approval.
 
-One VM remains a failure point. More worker processes do not repair ingress availability. Event body storage and retained metadata grow with traffic; existing caps and retention reduce growth but cannot make a 500 MB database unlimited. Impact aggregation across all eligible events and normalized identity components becomes more expensive; measure query plans before adding cached projections. These are capacity findings, not permission to add Redis or change hosting silently.
+One VM remains a failure point. More worker processes do not repair ingress availability. Event body storage and retained metadata grow with traffic; existing caps and retention reduce growth but cannot make a 500 MB database unlimited. Impact aggregation across all eligible events and normalized customer keys becomes more expensive; measure query plans before adding cached projections. These are capacity findings, not permission to add Redis or change hosting silently.
 
 ## 12. Alternatives considered
 
@@ -763,10 +738,10 @@ One VM remains a failure point. More worker processes do not repair ingress avai
 | Replace state machines with independent boolean flags | Rejected: invalid combinations would remain representable. |
 | Product useEffect and ad hoc refresh timers | Rejected: query ownership and typed workflow transitions meet the refresh behavior. |
 
-## 13. Open questions and approval boundary
+## 13. Approved execution order
 
-There are no remaining Q1–Q8 product blockers. Approval of this document decides the proposed technical details, including customer identity conflict handling, historical selection limits, operational idempotency, shared transaction coordination, strict lint limits and the extra proposed API bans. The user’s custom UI skill is still required before visual implementation, not before ingest or worker work. Deployment credentials are intentionally configured at deployment time.
+Q1–Q8 and the six follow-up changes are accepted. Enforcement uses only standard tools and tests, with a 45-minute setup timebox. First build ingest, claim, send and retry locally with duplicate and crash tests, plus a Dockerfile and Compose file. The user will provide SSH access after that slice passes; deploy it on the VM before UI implementation.
 
-ASSUMPTION: none added. Proposed engineering choices remain reviewable decisions in this design.
+Keep /home/darshan/Downloads/mono-ui.skill for later UI work. The user’s explicit red failure states and specific error messages override conflicting styling in that reference. UI design is outside this first slice.
 
-After combined approval: implement and demonstrate enforcement first, then ingest and worker slices with tests, lint and types after each slice. Keep commits small and specific; do not push. Stories, design, and traceability are one approval gate as requested.
+ASSUMPTION: none added. Deployment credentials are not a local-development blocker.

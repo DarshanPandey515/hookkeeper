@@ -1,6 +1,6 @@
 # User stories, use cases, and acceptance criteria
 
-Status: proposed for the combined approval gate. Derived from [01-srs.md](01-srs.md). Each story can be implemented and verified as a focused slice, subject to its stated prerequisites. Actor is the store engineer unless a provider or worker is explicitly named.
+Status: approved with the follow-up simplifications in 03-design.md. Derived from [01-srs.md](01-srs.md). Each story can be implemented and verified as a focused slice, subject to its stated prerequisites. Actor is the store engineer unless a provider or worker is explicitly named.
 
 Acceptance identifiers are stable. Each Given/When/Then criterion maps to an executable test in 04-traceability.md; observed first-use comprehension additionally requires a human trial and is not claimed to be provable by an automated test.
 
@@ -131,14 +131,14 @@ As a store engineer, I want to replay selected failed destinations, so that I ca
 
 Links: FR-17, FR-18, FR-19.
 
-**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: Dead or delivered deliveries exist. Main flow: Preview selection; confirm delivered items; queue eligible items with retained identity and history. Alternate flow: Queued statuses are skipped; paused apps hold replayed work; bulk reports expired bodies. Exception flow: A single expired target returns 410 payload_expired; unconfirmed delivered replay returns a validation error. Postconditions: Only intended destinations are queued.
+**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: Dead or delivered deliveries exist. Main flow: Count selection; confirm delivered items; queue eligible items with retained identity and history. Alternate flow: Queued statuses are skipped; paused apps hold replayed work; bulk reports expired bodies. Exception flow: A single expired target returns 410 payload_expired; unconfirmed delivered replay returns a validation error. Postconditions: Only intended destinations are queued.
 
 - **AC-S10-1:** Given one dead destination and one healthy destination, when the dead delivery is replayed, then only that delivery is reset and its retry count becomes zero.
 - **AC-S10-2:** Given pending, sending, retrying, and held items, when bulk replay runs, then all are reported skipped and remain unchanged.
 - **AC-S10-3:** Given a delivered target, when confirmation is absent then replay is rejected, and when confirmed then outgoing replay carries X-Replay true without claiming the app reprocesses it.
 - **AC-S10-4:** Given one expired target, when single replay runs, then 410 payload_expired is returned; given bulk mixed targets, then expired IDs are skipped with that reason.
 - **AC-S10-5:** Given 500 eligible replay targets and a paused app, when accepted, then paused work is held, histories remain, and sends never exceed five per second per app.
-- **AC-S10-6:** Given a preview followed by newly matching events or a network retry, when submission repeats with its idempotency key, then no new events enter the selection and the same committed result is returned.
+- **AC-S10-6:** Given a preview followed by newly matching events or a network retry, when submission repeats with its idempotency key, then changed counts require confirmation and repeated delivery keys or generations cannot duplicate the command.
 
 ## S11 — Send saved events to a newly connected app
 
@@ -158,10 +158,10 @@ As a store engineer, I want to group undelivered work by customer, so that I can
 
 Links: FR-20, FR-21.
 
-**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: Supported and unsupported event payloads exist. Main flow: Select retrying, held, and dead work and join normalized customer identifiers. Alternate flow: Email and phone link records across providers; source-scoped order identity handles fallback. Exception flow: Unreadable payloads cannot be grouped and are counted separately. Postconditions: Affected customers are grouped without treating delivery duplicates as customers.
+**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: Supported and unsupported event payloads exist. Main flow: Select retrying, held, and dead work and select one normalized customer grouping key. Alternate flow: A selected email or phone key groups equal records across providers; source-scoped order identity handles fallback without transitive links. Exception flow: Unreadable payloads cannot be grouped and are counted separately. Postconditions: Affected customers are grouped without treating delivery duplicates as customers.
 
 - **AC-S12-1:** Given all six delivery statuses, when impact loads, then only events with retrying, held, or dead work are included.
-- **AC-S12-2:** Given mixed-case spaced emails and equivalent international phone numbers across providers, when grouped, then matching identities merge; conflicting identifiers are handled by the design rule.
+- **AC-S12-2:** Given mixed-case spaced emails and equivalent international phone numbers across providers, when grouped, then matching identities merge; email-bearing records never bridge distinct groups through a shared phone.
 - **AC-S12-3:** Given identical order IDs on different sources and customer IDs on different providers, when no email or phone exists, then unrelated customers remain separate.
 - **AC-S12-4:** Given GitHub or malformed supported payloads, when impact loads, then unreadable events are counted as ungrouped without discarding them.
 
@@ -342,10 +342,10 @@ As a store engineer, I want to follow an explicit preview and confirmation flow,
 
 Links: FR-17, FR-18, FR-19, FR-37.
 
-**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: A delivery or historical event selection exists. Main flow: Preview the fixed selection, confirm delivered items, submit, and show queued and skipped outcomes. Alternate flow: Cancel confirmation or choose a different selection after expiry. Exception flow: Invalid state events, stale previews or submission errors cannot silently submit another selection. Postconditions: Only an explicitly reviewed recovery operation can be submitted.
+**Use case.** Actor: store engineer, with provider and worker participation where applicable. Preconditions: A delivery or historical event selection exists. Main flow: Count the current selection, confirm delivered items, submit, and show queued and skipped outcomes. Alternate flow: Cancel confirmation or choose a different selection after expiry. Exception flow: Invalid state events, changed counts or submission errors cannot silently submit another selection. Postconditions: Only an explicitly reviewed recovery operation can be submitted.
 
 - **AC-S27-1:** Given the recovery state/event table, when every edge and invalid pair is exercised, then choosing, preview, confirmation, submitting, complete, expired and failed states match the design and invalid transitions produce no command.
-- **AC-S27-2:** Given confirmation is canceled or a preview expires, when the user acts, then no replay request is emitted until an eligible preview is reviewed again.
+- **AC-S27-2:** Given confirmation is canceled or a count changes, when the user acts, then no replay request is emitted until an eligible count is reviewed again.
 
 ## Non-trivial use-case flows
 
