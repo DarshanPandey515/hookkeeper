@@ -171,7 +171,6 @@ erDiagram
   DELIVERY ||--o{ INCIDENT_DEAD_DELIVERY : contributes
   APP ||--o| RECEIVER_MODE : simulates
   RECOVERY_PREVIEW ||--o| RECOVERY_RESULT : submits
-  COORDINATOR ||--o{ WORKER_HEARTBEAT : tracks
   SOURCE {
     uuid id PK
     string name
@@ -340,8 +339,12 @@ type ErrorResponse = {
 type Page<T> = { items: T[]; next_cursor: string | null }
 type DeliveryStatus = 'pending' | 'sending' | 'delivered' | 'retrying' | 'held' | 'dead'
 type Provider = 'stripe' | 'razorpay' | 'shopify' | 'github'
-type EventSelection = { event_ids: string[] } | { filter: EventFilter }
-type DeliverySelection = { delivery_ids: string[] } | { filter: EventFilter }
+type EventSelection =
+  | { event_ids: string[]; filter?: never }
+  | { filter: EventFilter; event_ids?: never }
+type DeliverySelection =
+  | { delivery_ids: string[]; filter?: never }
+  | { filter: EventFilter; delivery_ids?: never }
 type EventFilter = {
   q?: string
   status?: DeliveryStatus
