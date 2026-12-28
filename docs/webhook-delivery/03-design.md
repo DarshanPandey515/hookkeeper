@@ -745,3 +745,7 @@ Q1–Q8 and the six follow-up changes are accepted. Enforcement uses only standa
 Keep /home/darshan/Downloads/mono-ui.skill for later UI work. The user’s explicit red failure states and specific error messages override conflicting styling in that reference. UI design is outside this first slice.
 
 ASSUMPTION: none added. Deployment credentials are not a local-development blocker.
+
+## First-slice implementation details
+
+Feature public interfaces defer model imports until call time to honor Django registry initialization. Per-feature Ruff configurations forbid sibling internals while allowing each owner’s modules. Integration tests live under tests/ and use real Postgres row locks. Incoming ASGI bytes are capped before Django consumes an oversized chunked body.

@@ -6,14 +6,14 @@ Each row is one directly automatable acceptance criterion. Referenced requiremen
 
 | R | FR/NFR | Story | Acceptance criterion | Module | Test file and behavior |
 | --- | --- | --- | --- | --- | --- |
-| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-1 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::commits_event_and_destinations_before_acknowledging |
-| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-2 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::rolls_back_before_returning_unavailable |
-| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-3 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::rejects_invalid_signatures |
-| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-4 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::enforces_exact_payload_byte_boundary |
-| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-5 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::accepts_and_flags_authentic_unreadable_payloads |
+| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-1 | backend/features/webhook_ingest | tests/test_ingest.py::test_commits_event_and_destinations_before_acknowledging |
+| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-2 | backend/features/webhook_ingest | tests/test_ingest.py::test_rolls_back_before_returning_unavailable |
+| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-3 | backend/features/webhook_ingest | tests/test_ingest.py::test_rejects_invalid_signatures |
+| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-4 | backend/features/webhook_ingest | tests/test_ingest.py::test_enforces_exact_payload_byte_boundary |
+| R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-5 | backend/features/webhook_ingest | tests/test_ingest.py::test_accepts_and_flags_authentic_unreadable_payloads |
 | R1, R2, R24, R25 | FR-1, FR-2, NFR-1, NFR-6 | S1 | AC-S1-6 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_durable_acceptance.py::walks_ingest_transitions_and_rejects_invalid_events |
-| R3, R32 | FR-3, NFR-12 | S2 | AC-S2-1 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_provider_identity.py::deduplicates_concurrent_provider_requests |
-| R3, R32 | FR-3, NFR-12 | S2 | AC-S2-2 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_provider_identity.py::preserves_events_without_external_identifiers |
+| R3, R32 | FR-3, NFR-12 | S2 | AC-S2-1 | backend/features/webhook_ingest | tests/test_ingest.py::test_deduplicates_concurrent_provider_requests |
+| R3, R32 | FR-3, NFR-12 | S2 | AC-S2-2 | backend/features/webhook_ingest | tests/test_ingest.py::test_preserves_events_without_external_identifiers |
 | R3, R32 | FR-3, NFR-12 | S2 | AC-S2-3 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_provider_identity.py::scopes_event_identity_to_source |
 | R3, R32 | FR-3, NFR-12 | S2 | AC-S2-4 | backend/features/webhook_ingest | backend/features/webhook_ingest/tests/test_provider_identity.py::uses_documented_provider_identifiers |
 | R4, R5, R8, R24 | FR-5, FR-6, FR-9, NFR-2, NFR-4 | S3 | AC-S3-1 | backend/features/delivery | backend/features/delivery/tests/test_independent_delivery.py::keeps_healthy_first_attempts_within_five_seconds |
@@ -117,3 +117,7 @@ Use Ruff, mypy strict, ESLint, strict TypeScript and tests on real source and be
 - External monitor evidence: deployed monitor configuration and an intentionally unhealthy /health exercise, in addition to AC-S24-1.
 - First product slices after approval and enforcement: S1–S2 ingest, then S3–S6 delivery and worker recovery. Incident hooks needed by transitions follow S7–S8. Remaining stories retain their full scope.
 - The final check must compare this matrix with actual discovered test identifiers. A planned path does not satisfy the definition of done. Missing implementation or test coverage blocks completion.
+
+## Implemented first-slice evidence
+
+Ingest integration tests now run in tests/test_ingest.py, tests/test_provider_signatures.py and tests/test_streamed_body_limit.py against Postgres. tests/test_ingest.py::test_ingest_never_waits_for_the_claim_coordinator holds that row locked while ingest commits. Standard enforcement passed before feature work and completed within its 45-minute timebox. Unimplemented matrix rows remain planned and are not represented as passing.

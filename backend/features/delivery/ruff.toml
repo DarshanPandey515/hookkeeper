@@ -1,0 +1,21 @@
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"backend.features.connections.models" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.services" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.creation" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.parsing" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.signatures" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.state" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.types" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.views" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.body_limit" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.webhook_ingest.models" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.services" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.creation" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.parsing" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.signatures" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.state" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.types" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.views" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }
+"backend.features.webhook_ingest.body_limit" = { msg = "Feature internals are private. Instead: import the public webhook_ingest interface. Do not work around this rule." }

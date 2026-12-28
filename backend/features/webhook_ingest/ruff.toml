@@ -1,0 +1,21 @@
+extend = "../../../pyproject.toml"
+
+[lint.flake8-tidy-imports.banned-api]
+"backend.features.connections.models" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.services" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.creation" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.parsing" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.signatures" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.state" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.types" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.views" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.connections.body_limit" = { msg = "Feature internals are private. Instead: import the public connections interface. Do not work around this rule." }
+"backend.features.delivery.models" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.services" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.creation" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.parsing" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.signatures" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.state" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.types" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.views" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
+"backend.features.delivery.body_limit" = { msg = "Feature internals are private. Instead: import the public delivery interface. Do not work around this rule." }
