@@ -749,3 +749,8 @@ ASSUMPTION: none added. Deployment credentials are not a local-development block
 ## First-slice implementation details
 
 Feature public interfaces defer model imports until call time to honor Django registry initialization. Per-feature Ruff configurations forbid sibling internals while allowing each owner’s modules. Integration tests live under tests/ and use real Postgres row locks. Incoming ASGI bytes are capped before Django consumes an oversized chunked body.
+
+
+The first-slice lock protocol is app rows in ascending UUID order before existing event, delivery and attempt rows. Ingest locks only its routed apps, then inserts the event and deliveries; it never locks the coordinator. Claim locks the coordinator, then all planned apps in ascending UUID order, then deliveries and attempts. Dispatch follows the fair cursor order independently of lock acquisition. Finalisation locks its single app, the existing event, the delivery and the attempt; it never locks the coordinator. No receiver request runs inside these transactions.
+
+The real-Postgres concurrency test holds a claim's app lock while an ingest and a completion both wait on that row. It observes both blocked sessions through pg_stat_activity before release, measures ingest's wait and verifies all three operations commit. A separate SQL capture asserts finalisation's lock order. The live Compose benchmark runs with API, worker and Postgres active, using two internal 100 ms receivers and 2 KB payloads. Its per-run evidence is recorded in 05-first-slice-verification.md.

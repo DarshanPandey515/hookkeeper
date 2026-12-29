@@ -121,3 +121,6 @@ Use Ruff, mypy strict, ESLint, strict TypeScript and tests on real source and be
 ## Implemented first-slice evidence
 
 Ingest integration tests now run in tests/test_ingest.py, tests/test_provider_signatures.py and tests/test_streamed_body_limit.py against Postgres. tests/test_ingest.py::test_ingest_never_waits_for_the_claim_coordinator holds that row locked while ingest commits. Standard enforcement passed before feature work and completed within its 45-minute timebox. Unimplemented matrix rows remain planned and are not represented as passing.
+
+
+Implemented worker evidence uses tests/test_delivery_claims.py for exclusive claims, stale result rejection, retry exhaustion and independent destinations; tests/test_worker_capacity.py for shared concurrency and immediate refill; tests/test_worker_process_crash.py for a killed worker and stable-ID resend; tests/test_sender.py and tests/test_destination_security.py for transport behavior; tests/test_service_health.py for health boundaries. tests/test_concurrent_delivery_locks.py verifies real concurrent ingest, claim and completion, measures app-lock waiting, and checks finalisation SQL lock order. tests/smoke_running_stack.py exercises the live Compose burst. These cover the first-slice portions of S3–S6, S24 and S26; pause/probe, deployed monitoring and later product stories remain unimplemented.
