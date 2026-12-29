@@ -28,6 +28,7 @@ class DestinationApp(models.Model):
     url = models.URLField(max_length=2048)
     builtin_receiver = models.CharField(max_length=20, null=True, blank=True)
     receiver_status = models.PositiveSmallIntegerField(default=200)
+    receiver_delay_milliseconds = models.PositiveIntegerField(default=0)
     paused_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -36,7 +37,20 @@ class DestinationApp(models.Model):
                 condition=models.Q(builtin_receiver__isnull=True)
                 | models.Q(builtin_receiver__in=["orders", "analytics"]),
                 name="builtin_receiver_identity_is_supported",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["builtin_receiver"],
+                condition=models.Q(builtin_receiver__isnull=False),
+                name="one_app_per_builtin_receiver",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(receiver_delay_milliseconds__lte=30000),
+                name="receiver_delay_is_bounded",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(receiver_status__in=[200, 500, 503]),
+                name="receiver_status_is_supported",
+            ),
         ]
 
 

@@ -10,6 +10,7 @@ INSTALLED_APPS = [
     "backend.features.connections",
     "backend.features.webhook_ingest",
     "backend.features.delivery",
+    "backend.features.operations",
 ]
 MIDDLEWARE: list[str] = []
 USE_TZ = True
