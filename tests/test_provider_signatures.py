@@ -35,3 +35,11 @@ def test_rejects_expired_and_malformed_stripe_signatures() -> None:
     assert not signature_is_valid(
         source, body, {"stripe-signature": "t=invalid,v1=wrong"}, time.time()
     )
+
+
+def test_rejects_non_ascii_stripe_signatures_without_raising() -> None:
+    source = SourceSigningConfiguration(uuid4(), Provider.STRIPE, "stripe-test-secret")
+    timestamp = int(time.time())
+    assert not signature_is_valid(
+        source, b"{}", {"stripe-signature": f"t={timestamp},v1=é"}, timestamp
+    )

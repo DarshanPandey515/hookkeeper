@@ -20,7 +20,9 @@ def stripe_signature_is_valid(body: bytes, signature: str, secret: str, timestam
         return False
     signed = str(issued_at).encode() + b"." + body
     expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
-    return any(hmac.compare_digest(expected, value) for value in fields.get("v1", []))
+    return any(
+        value.isascii() and hmac.compare_digest(expected, value) for value in fields.get("v1", [])
+    )
 
 
 def signature_is_valid(
