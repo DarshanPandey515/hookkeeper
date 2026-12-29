@@ -1,0 +1,53 @@
+[project]
+name = "hookkeeper"
+version = "0.1.0"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+  "django>=5.2,<5.3",
+  "httpx>=0.28,<0.29",
+  "psycopg[binary,pool]>=3.2,<4",
+  "uvicorn>=0.34,<1",
+]
+
+[dependency-groups]
+dev = [
+  "django-stubs[compatible-mypy]>=5.2,<5.3",
+  "pytest>=8,<10",
+  "pytest-asyncio>=1,<2",
+  "pytest-django>=4.11,<5",
+  "ruff>=0.12,<1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["backend"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "C90", "TID251", "RUF100"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["mypy_django_plugin.main"]
+files = ["backend", "tests"]
+warn_unused_configs = true
+
+[tool.django-stubs]
+django_settings_module = "backend.configuration.settings"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "backend.configuration.settings"
+testpaths = ["tests", "backend"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
